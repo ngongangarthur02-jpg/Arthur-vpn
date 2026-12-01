@@ -15,6 +15,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Trouve le projet : à la racine, dans un sous-dossier, ou dans ArthurVPN.zip envoyé tel quel.
+      - name: Localiser le projet
+        run: |
+          if [ -z "$(find . -name settings.gradle.kts -not -path './.git/*' -print -quit)" ]; then
+            ZIP="$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' -print -quit)"
+            if [ -z "$ZIP" ]; then
+              echo "::error::Aucun projet trouvé. Envoyez ArthurVPN.zip à la racine du dépôt."
+              exit 1
+            fi
+            echo "Extraction de $ZIP"
+            mkdir -p "$RUNNER_TEMP/src"
+            unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+            SETTINGS="$(find "$RUNNER_TEMP/src" -name settings.gradle.kts -print -quit)"
+          else
+            SETTINGS="$(find . -name settings.gradle.kts -not -path './.git/*' -print -quit)"
+          fi
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle.kts introuvable."
+            exit 1
+          fi
+          DIR="$(cd "$(dirname "$SETTINGS")" && pwd)"
+          echo "Projet : $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,6 +59,7 @@ jobs:
           fi
 
       - name: Compiler l'APK release
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -46,11 +71,11 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Taille de l'APK
-        run: ls -l app/build/outputs/apk/release/*.apk
+        run: ls -l "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: ARTHUR-VPN-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           
