@@ -68,7 +68,21 @@ jobs:
           API_PUBKEY: ${{ vars.API_PUBKEY }}
           CERT_SHA256: ${{ vars.CERT_SHA256 }}
           COMMUNITY_URL: ${{ vars.COMMUNITY_URL }}
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # En cas d'échec : affiche seulement les vraies erreurs, en haut de la page du run.
+      - name: Résumé des erreurs
+        if: failure()
+        run: |
+          {
+            echo "## Erreurs de compilation"
+            echo '```'
+            grep -E '^e: |error:|What went wrong|Execution failed|> ' "$RUNNER_TEMP/build.log" | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^e: ' "$RUNNER_TEMP/build.log" | head -20 | while read -r l; do echo "::error::$l"; done || true
 
       - name: Taille de l'APK
         run: ls -l "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk
