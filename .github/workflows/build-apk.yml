@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # nécessaire pour publier l'APK dans « Releases »
 
 jobs:
   build:
@@ -19,7 +19,7 @@ jobs:
       - name: Localiser le projet
         run: |
           if [ -z "$(find . -name settings.gradle.kts -not -path './.git/*' -print -quit)" ]; then
-            ZIP="$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' -print -quit)"
+            ZIP="$(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' | sort -V | tail -1)"
             if [ -z "$ZIP" ]; then
               echo "::error::Aucun projet trouvé. Envoyez ArthurVPN.zip à la racine du dépôt."
               exit 1
@@ -87,9 +87,37 @@ jobs:
       - name: Taille de l'APK
         run: ls -l "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk
 
+      - name: Version
+        run: |
+          echo "APP_VERSION=$(grep -oP 'versionName = "\K[^"]+' "$PROJECT_DIR/app/build.gradle.kts")" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$(grep -oP 'versionCode = \K[0-9]+' "$PROJECT_DIR/app/build.gradle.kts")" >> "$GITHUB_ENV"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ARTHUR-VPN-apk
+          name: ARTHUR-VPN-v${{ env.APP_VERSION }}
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      # Publie l'APK dans « Releases » : c'est le lien utilisé pour les mises à jour depuis l'application.
+      - name: Publier dans Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${APP_VERSION}"
+          FILE="$RUNNER_TEMP/ARTHUR-VPN-v${APP_VERSION}.apk"
+          cp "$(ls "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk | head -1)" "$FILE"
+          NOTES="$(awk -v v="## ${APP_VERSION}" '$0==v{f=1;next} /^## /{if(f)exit} f' "$PROJECT_DIR/CHANGELOG.md")"
+          [ -n "$NOTES" ] || NOTES="Version ${APP_VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" --title "ARTHUR VPN ${APP_VERSION}" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ARTHUR-VPN-v${APP_VERSION}.apk"
+          {
+            echo "## Mise à jour depuis l'application"
+            echo "- Numéro de version (version_code) : **${APP_VERSION_CODE}**"
+            echo "- Nom de version : **${APP_VERSION}**"
+            echo "- Lien de l'APK : ${URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
           
