@@ -120,4 +120,14 @@ jobs:
             echo "- Nom de version : **${APP_VERSION}**"
             echo "- Lien de l'APK : ${URL}"
           } >> "$GITHUB_STEP_SUMMARY"
-          
+
+      # Copie aussi l'APK sous un nom FIXE dans une release "latest" : c'est ce lien que le site
+      # web utilise pour le bouton de téléchargement, il ne change jamais d'une version à l'autre.
+      - name: Publier la copie "latest" (pour le site web)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILE="$RUNNER_TEMP/ARTHUR-VPN-android.apk"
+          cp "$(ls "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk | head -1)" "$FILE"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Dernière version" --notes "Toujours la dernière version disponible. Utilisé par le site web pour le téléchargement." --target "$GITHUB_SHA"
+          gh release upload latest "$FILE" --clobber
